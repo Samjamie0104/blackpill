@@ -41,11 +41,21 @@ void HardFault_Handler(void)  { while (1); }
 
 __attribute__((section(".vectors")))
 const uint32_t vector_table[] = {
-    (uint32_t)&_stack_top,        /*  0: Stack pointer */
-    (uint32_t)&Reset_Handler,     /*  1: Reset */
-    (uint32_t)&NMI_Handler,       /*  2: NMI */
-    (uint32_t)&HardFault_Handler, /*  3: HardFault */
-    0, 0, 0, 0, 0, 0, 0,         /*  4-10: Reserved */
-    0, 0, 0, 0,                   /* 11-14: Reserved */
-    0,                            /* 15: SysTick */
+    (uint32_t)&_stack_top,
+    (uint32_t)&Reset_Handler,
+    (uint32_t)&NMI_Handler,
+    (uint32_t)&HardFault_Handler,
+    0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0,
+    (uint32_t)&SysTick_Handler,   /* 15 */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ0-7   */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ8-15  */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ16-23 */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ24-31 */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ32-39 */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ40-47 */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ48-55 */
+    0, 0, 0, 0, 0, 0, 0, 0,      /* IRQ56-63 */
+    0, 0, 0,                      /* IRQ64-66 */
+    (uint32_t)&OTG_FS_IRQHandler, /* IRQ67    */
 };

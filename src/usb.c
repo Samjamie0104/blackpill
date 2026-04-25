@@ -1,5 +1,7 @@
 #include "usb.h"
 #include "uart.h"
+#define NVIC_ISER2 (*(volatile uint32_t *)0xE000E108)
+#include "systick.h"
 
 static void usb_gpio_init(void)
 {
@@ -21,6 +23,9 @@ static void usb_gpio_init(void)
     /* AF10 = OTG_FS for PA11, PA12 */
     GPIOA_AFRH &= ~((0xFU << 12) | (0xFU << 16));
     GPIOA_AFRH |=  ((10U << 12)  | (10U << 16));
+
+    /* PA9 = VBUS sensing */
+    GPIOA_MODER &= ~(3U << 18);  /* PA9 = input mode */
 }
 
 static void usb_core_reset(void)
@@ -43,53 +48,74 @@ void usb_init(void)
     /* 2. Configure PA11/PA12 */
     usb_gpio_init();
 
-    /* 3. Force device mode, disable HNP/SRP */
-    OTG_GUSBCFG |=  (1U << 6);   /* PHYSEL — use internal FS PHY */
-    OTG_GUSBCFG &= ~(1U << 29);  /* FDMOD = 0 */
-    OTG_GUSBCFG |=  (1U << 30);  /* FDMOD = force device mode */
+    /* 3. Select internal FS PHY */
+    OTG_GUSBCFG |= (1U << 6);  /* PHYSEL */
 
-    /* Wait for mode switch */
-    for (volatile int i = 0; i < 200000; i++);
+    /* 4. Wait for AHB idle */
+    while (!(OTG_GRSTCTL & GRSTCTL_AHBID));
 
-    /* 4. Core reset */
-    usb_core_reset();
+    /* 5. Core soft reset */
+    OTG_GRSTCTL |= GRSTCTL_CSRST;
+    while (OTG_GRSTCTL & GRSTCTL_CSRST);
 
-    /* 5. Configure USB turnaround time
-     *    TRDT = 6 for AHB at 96MHz (see RM0383 Table 133)
-     */
-    OTG_GUSBCFG &= ~(0xFU << 10);
-    OTG_GUSBCFG |=  (6U << 10);
+    /* 6. Enable VBUS sensing and power up PHY */
+    OTG_GCCFG = (1U << 21) |  /* VBUSASEN */
+                (1U << 20) |  /* VBUSBSEN */
+                (1U << 19) |  /* SOFOUTEN */
+                (1U << 16);   /* PWRDWN */
 
-    /* 6. Configure FIFO sizes (in 32-bit words)
-     *    Total FIFO = 320 words
-     *    RX FIFO    = 128 words (offset 0)
-     *    TX0 FIFO   = 64 words  (EP0 control)
-     *    TX1 FIFO   = 128 words (EP1 bulk IN)
-     */
-    OTG_GRXFSIZ  = 128;
-    OTG_DIEPTXF0 = (64U << 16)  | 128U;  /* size | start */
-    OTG_DIEPTXF1 = (128U << 16) | 192U;  /* size | start */
-
-    /* 7. Enable global interrupts in AHB config */
-    OTG_GAHBCFG |= (1U << 0);  /* GINTMSK */
-
-    /* 8. Unmask interrupts we care about */
-    OTG_GINTMSK = GINT_USBRST  |
-                  GINT_ENUMDNE |
-                  GINT_RXFLVL  |
-                  GINT_IEPINT  |
-                  GINT_OEPINT;
-
-    /* 9. Device config — full speed */
-    OTG_DCFG |= DCFG_DSPD_FS;
-
-    /* 10. Unmask EP0 interrupts */
-    OTG_DIEPMSK = (1U << 0);   /* Transfer complete */
-    OTG_DOEPMSK = (1U << 0);   /* Transfer complete */
-    OTG_DAINTMSK = (1U << 0) | (1U << 16); /* EP0 IN and OUT */
-
-    /* 11. Connect — clear soft disconnect */
+    /* 7. Clear soft disconnect */
     OTG_DCTL &= ~DCTL_SDIS;
 
+    /* 8. Force device mode */
+    OTG_GUSBCFG |= (1U << 30) | (0xFU << 10);
+
+    /* Wait for mode switch — minimum 25ms */
+    for (volatile uint32_t i = 0; i < 4800000; i++);
+
+    /* 9. Clear ALL pending interrupts */
+    OTG_GINTSTS = 0xFFFFFFFF;
+
+    /* 10. Full speed device */
+    OTG_DCFG |= DCFG_DSPD_FS;
+
+    /* 11. Restart PHY clock */
+    OTG_PCGCCTL = 0;
+
+    /* 12. FIFO sizes */
+    OTG_GRXFSIZ  = 128;
+    OTG_DIEPTXF0 = (64U  << 16) | 128U;
+    OTG_DIEPTXF1 = (128U << 16) | 192U;
+    OTG_DIEPTXF2 = (16U  << 16) | 320U;
+
+    /* 13. Enable global interrupt */
+    OTG_GAHBCFG |= (1U << 0);
+
+    /* 14. Unmask interrupts */
+    OTG_GINTMSK = GINT_RXFLVL  |
+                  GINT_USBRST  |
+                  GINT_ENUMDNE |
+                  GINT_IEPINT  |
+                  GINT_OEPINT  |
+                  (1U << 11)   |  /* USBSUSP */
+                  (1U << 31);     /* WKUPINT */
+
+    /* 15. Endpoint interrupt masks */
+    OTG_DAINTMSK = 0x000F000F;
+    OTG_DIEPMSK  = (1U << 0);   /* XFRC */
+    OTG_DOEPMSK  = (1U << 0) |  /* XFRC */
+                   (1U << 3);   /* STUPM */
+
+    /* 16. Enable NVIC */
+    NVIC_ISER2 |= (1U << 3);
+
     uart_send_string("USB connected\r\n");
+    uart_send_string("GCCFG:   "); uart_send_hex32(OTG_GCCFG);   uart_send_string("\r\n");
+    uart_send_string("GUSBCFG: "); uart_send_hex32(OTG_GUSBCFG); uart_send_string("\r\n");
+    uart_send_string("DSTS:    "); uart_send_hex32(OTG_DSTS);     uart_send_string("\r\n");
+    uart_send_string("GINTSTS: "); uart_send_hex32(OTG_GINTSTS);  uart_send_string("\r\n");
+    uart_send_string("DCTL:    "); uart_send_hex32(OTG_DCTL);     uart_send_string("\r\n");
+    uart_send_string("DAINTMSK="); uart_send_hex32(OTG_DAINTMSK); uart_send_string("\r\n");
+    uart_send_string("DIEPMSK= "); uart_send_hex32(OTG_DIEPMSK);  uart_send_string("\r\n");
+    uart_send_string("GINTMSK= "); uart_send_hex32(OTG_GINTMSK);  uart_send_string("\r\n");
 }

@@ -79,6 +79,15 @@
 #define RCC_AHB2ENR  (*(volatile uint32_t *)(0x40023800 + 0x34))
 #define RCC_AHB2ENR_OTGFSEN (1U << 7)
 
+#define OTG_GCCFG    (*(volatile uint32_t *)(USB_BASE + 0x038))
+
+#define OTG_DIEPCTL2  (*(volatile uint32_t *)(USB_BASE + 0x940))
+#define OTG_DIEPTXF2  (*(volatile uint32_t *)(USB_BASE + 0x108))
+
+#define OTG_DTXFSTS0 (*(volatile uint32_t *)(USB_BASE + 0x918))
+
+#define OTG_PCGCCTL  (*(volatile uint32_t *)(USB_BASE + 0xE00))
+
 void usb_init(void);
 
 #endif

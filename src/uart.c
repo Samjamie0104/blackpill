@@ -53,3 +53,10 @@ void uart_send_hex(uint8_t val)
     uart_send_byte(hex[val >> 4]);
     uart_send_byte(hex[val & 0xF]);
 }
+void uart_send_hex32(uint32_t val)
+{
+    uart_send_string("0x");
+    const char hex[] = "0123456789ABCDEF";
+    for (int i = 28; i >= 0; i -= 4)
+        uart_send_byte(hex[(val >> i) & 0xF]);
+}
