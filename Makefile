@@ -9,7 +9,7 @@ CFLAGS += -nostdlib -nostartfiles -ffreestanding
 
 LDFLAGS = -T linker.ld -nostdlib
 
-SRCS = src/main.c src/startup.c src/uart.c src/i2c.c src/ssd1306.c src/clock.c
+SRCS = src/main.c src/startup.c src/uart.c src/i2c.c src/ssd1306.c src/clock.c src/usb.c 
 OBJS = $(SRCS:.c=.o)
 
 all: $(TARGET).elf $(TARGET).bin
