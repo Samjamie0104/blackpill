@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//mnt/wsl/instances/Ubuntu-24.04/rootfs/home/toppi/**)",
+      "Read(///wsl.localhost/Ubuntu-24.04/home/toppi/**)",
+      "Bash(wsl ls *)",
+      "Bash(make)",
+      "PowerShell(wsl -d Ubuntu-24.04 -- bash -c \"cd ~/blackpill && make 2>&1\" | head -100)"
+    ]
+  }
+}

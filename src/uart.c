@@ -30,7 +30,7 @@ void uart_init(void)
     GPIOA_AFRL  &= ~(0xFU << 8);
     GPIOA_AFRL  |=  (7U << 8);
 
-    USART2_BRR = 0x01A1; /* 9600 baud @ 96MHz */
+    USART2_BRR = 0x01A1; /* 115200 baud @ 48MHz APB1 */
     USART2_CR1 = USART2_CR1_UE | USART2_CR1_TE;
 }
 

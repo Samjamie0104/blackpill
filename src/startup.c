@@ -9,9 +9,7 @@ extern uint32_t _bss_start;
 extern uint32_t _bss_end;
 
 
-void NMI_Handler(void);
-void HardFault_Handler(void);
-void SysTick_Handler(void);
+extern int main(void);
 extern void OTG_FS_IRQHandler(void);
 
 void Reset_Handler(void)

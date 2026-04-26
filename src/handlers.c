@@ -12,7 +12,6 @@ void dcd_int_handler(uint8_t rhport);
 
 void OTG_FS_IRQHandler(void)
 {
-    uart_send_string("I\r\n");
     dcd_int_handler(0);
 }
 

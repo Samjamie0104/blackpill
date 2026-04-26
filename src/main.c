@@ -13,6 +13,11 @@
 #define NVIC_ICER2 (*(volatile uint32_t *)0xE000E188)
 #define NVIC_ISER2 (*(volatile uint32_t *)0xE000E108)
 
+/* GPIOA registers for USB pin configuration */
+#define GPIOA_MODER   (*(volatile uint32_t *)0x40020000)
+#define GPIOA_OSPEEDR (*(volatile uint32_t *)(0x40020000 + 0x08))
+#define GPIOA_AFRH    (*(volatile uint32_t *)(0x40020000 + 0x24))
+
 int main(void)
 {
     clock_init();
@@ -30,6 +35,14 @@ int main(void)
     /* Enable OTG_FS clock */
     RCC_AHB2ENR |= (1U << 7);
     for (volatile int i = 0; i < 1000; i++);
+
+    /* Configure PA11 (DM) and PA12 (DP) as AF10 (OTG_FS)
+     * GPIOA clock is already on from uart_init(). */
+    GPIOA_MODER   &= ~((3U << 22) | (3U << 24));
+    GPIOA_MODER   |=  ((2U << 22) | (2U << 24));   /* Alternate Function */
+    GPIOA_OSPEEDR |=  ((3U << 22) | (3U << 24));   /* Very high speed */
+    GPIOA_AFRH    &= ~((0xFU << 12) | (0xFU << 16));
+    GPIOA_AFRH    |=  ((10U << 12) | (10U << 16)); /* AF10 = OTG_FS */
 
     /* Force device mode and wait */
     OTG_GUSBCFG &= ~(1U << 29);
