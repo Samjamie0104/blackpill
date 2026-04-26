@@ -13,6 +13,7 @@
 #define EVT_STALL    (1U << 7)
 #define EVT_PKTSTS3  (1U << 8)
 #define EVT_PKTSTS6  (1U << 9)
+#define EVT_CRASH    (1U << 10)
 
 void OTG_FS_IRQHandler(void);
 // in usb_isr.h add:

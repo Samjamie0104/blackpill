@@ -11,16 +11,9 @@ typedef struct {
     uint16_t wLength;
 } usb_setup_t;
 
-
+/* -------- Event flags -------- */
 volatile uint32_t usb_events = 0;
-#define EVT_RESET    (1U << 0)
-#define EVT_ENUMDNE  (1U << 1)
-#define EVT_ADDR     (1U << 2)
-#define EVT_DEV_DESC (1U << 3)
-#define EVT_CFG_DESC (1U << 4)
-#define EVT_SET_CFG  (1U << 5)
-#define EVT_ENUMD    (1U << 6)
-#define EVT_STALL    (1U << 7)
+
 /* -------- Standard requests -------- */
 #define REQ_GET_DESCRIPTOR    0x06
 #define REQ_SET_ADDRESS       0x05
@@ -46,7 +39,7 @@ static const uint8_t device_descriptor[] = {
     0x00,       /* bDeviceProtocol */
     0x40,       /* bMaxPacketSize0 = 64 */
     0x83, 0x04, /* idVendor = 0x0483 ST */
-    0x40, 0x57, /* idProduct = 0x5740 */
+    0x22, 0x57, /* idProduct = 0x5722 */
     0x00, 0x02, /* bcdDevice = 2.00 */
     0x01,       /* iManufacturer */
     0x02,       /* iProduct */
@@ -54,39 +47,28 @@ static const uint8_t device_descriptor[] = {
     0x01,       /* bNumConfigurations */
 };
 
-/* -------- Configuration descriptor -------- */
-/* 9+8+9+5+5+4+5+7+9+7+7 = 75 bytes */
+/* -------- Configuration descriptor (75 bytes) -------- */
 static const uint8_t config_descriptor[] = {
     /* Configuration */
     0x09, 0x02, 0x4B, 0x00, 0x02, 0x01, 0x00, 0xC0, 0x32,
-
     /* IAD */
     0x08, 0x0B, 0x00, 0x02, 0x02, 0x02, 0x01, 0x00,
-
     /* CDC Control Interface */
     0x09, 0x04, 0x00, 0x00, 0x01, 0x02, 0x02, 0x01, 0x00,
-
     /* CDC Header */
     0x05, 0x24, 0x00, 0x10, 0x01,
-
     /* CDC Call Management */
     0x05, 0x24, 0x01, 0x00, 0x01,
-
     /* CDC ACM */
     0x04, 0x24, 0x02, 0x02,
-
     /* CDC Union */
     0x05, 0x24, 0x03, 0x00, 0x01,
-
-    /* EP2 IN interrupt - notification */
+    /* EP2 IN interrupt */
     0x07, 0x05, 0x82, 0x03, 0x08, 0x00, 0xFF,
-
     /* CDC Data Interface */
     0x09, 0x04, 0x01, 0x00, 0x02, 0x0A, 0x00, 0x00, 0x00,
-
     /* EP1 IN bulk */
     0x07, 0x05, 0x81, 0x02, 0x40, 0x00, 0x00,
-
     /* EP1 OUT bulk */
     0x07, 0x05, 0x01, 0x02, 0x40, 0x00, 0x00,
 };
@@ -95,18 +77,15 @@ static const uint8_t config_descriptor[] = {
 static const uint8_t string_lang[] = {
     0x04, 0x03, 0x09, 0x04
 };
-
 static const uint8_t string_manufacturer[] = {
     0x10, 0x03,
     'B',0,'l',0,'a',0,'c',0,'k',0,'P',0,'i',0,'l',0
 };
-
 static const uint8_t string_product[] = {
     0x1A, 0x03,
     'B',0,'a',0,'r',0,'e',0,'m',0,'e',0,'t',0,'a',0,
     'l',0,' ',0,'C',0,'D',0,'C',0
 };
-
 static const uint8_t string_serial[] = {
     0x0A, 0x03,
     '0',0,'0',0,'0',0,'1',0
@@ -116,11 +95,19 @@ static const uint8_t string_serial[] = {
 static usb_setup_t pending_setup;
 static volatile uint8_t pending_addr = 0;
 
-/* -------- EP0 helpers -------- */
+/* -------- EP0 helpers — defined before use -------- */
 
-/* Write data to EP0 TX FIFO and arm EP0 IN */
+static void ep0_arm_out(void)
+{
+    OTG_DOEPTSIZ0 = (3U << 29) | (1U << 19) | 64U;
+    OTG_DOEPCTL0  = (OTG_DOEPCTL0 & ~(1U << 30)) | (1U << 31) | (1U << 26);
+}
+
 static void ep0_send(const uint8_t *data, uint32_t len)
 {
+    /* Re-arm EP0 OUT first to catch status OUT ZLP */
+    ep0_arm_out();
+
     uint32_t pktcnt = (len + 63) / 64;
     if (pktcnt == 0) pktcnt = 1;
 
@@ -140,30 +127,22 @@ static void ep0_send(const uint8_t *data, uint32_t len)
         }
         OTG_DFIFO_EP0 = word;
     }
-    /* No ep0_arm_out here — done in IEPINT */
 }
 
-/* Send zero length packet on EP0 IN (status stage) */
 static void ep0_zlp(void)
 {
+    /* Re-arm EP0 OUT first */
+    ep0_arm_out();
+
     OTG_DIEPTSIZ0 = (1U << 19) | 0;
     OTG_DIEPCTL0  = (OTG_DIEPCTL0 & ~(1U << 30)) | (1U << 31) | (1U << 26);
-    /* No ep0_arm_out here — done in IEPINT */
 }
 
-/* Stall EP0 IN and OUT */
 static void ep0_stall(void)
 {
     OTG_DIEPCTL0 |= (1U << 21);
     OTG_DOEPCTL0 |= (1U << 21);
-}
-
-/* Re-arm EP0 OUT to receive next setup or data packet */
-static void ep0_arm_out(void)
-{
-    
-    OTG_DOEPTSIZ0 = (3U << 29) | (1U << 19) | 64U;
-    OTG_DOEPCTL0  = (OTG_DOEPCTL0 & ~(1U << 30)) | (1U << 31) | (1U << 26);
+    usb_events |= EVT_STALL;
 }
 
 /* -------- Setup handler -------- */
@@ -175,31 +154,24 @@ static void handle_setup(usb_setup_t *s)
 
     switch (s->bRequest)
     {
-        /* ---- Standard device requests ---- */
         case REQ_GET_DESCRIPTOR:
             switch (desc_type)
             {
                 case DESC_DEVICE:
-                    
                     usb_events |= EVT_DEV_DESC;
                     len = sizeof(device_descriptor);
                     if (s->wLength < len) len = s->wLength;
-                    
                     ep0_send(device_descriptor, len);
                     break;
 
                 case DESC_CONFIGURATION:
-                    
                     usb_events |= EVT_CFG_DESC;
-                    
                     len = sizeof(config_descriptor);
                     if (s->wLength < len) len = s->wLength;
-                    
                     ep0_send(config_descriptor, len);
                     break;
 
                 case DESC_STRING:
-                    
                     switch (desc_idx)
                     {
                         case 0:
@@ -233,61 +205,52 @@ static void handle_setup(usb_setup_t *s)
                     break;
             }
             break;
-        ;
-            case REQ_SET_ADDRESS:
-                usb_events |= EVT_ADDR;
-                pending_addr = s->wValue & 0x7F;
-                ep0_zlp();
-                break;
 
-         
+        case REQ_SET_ADDRESS:
+            usb_events |= EVT_ADDR;
+            pending_addr = s->wValue & 0x7F;
+            ep0_zlp();
+            break;
 
         case REQ_SET_CONFIGURATION:
             usb_events |= EVT_SET_CFG;
 
             /* EP1 IN — bulk, TX FIFO 1, 64 byte max packet */
-            OTG_DIEPCTL1 = (1U << 28) |  /* USBAEP */
-                           (1U << 27) |  /* SNAK */
-                           (2U << 18) |  /* EPTYP = bulk */
-                           (1U << 22) |  /* TXFNUM = 1 */
+            OTG_DIEPCTL1 = (1U << 28) |
+                           (1U << 27) |
+                           (2U << 18) |
+                           (1U << 22) |
                            64U;
 
             /* EP1 OUT — bulk, 64 byte max packet */
-            OTG_DOEPCTL1 = (1U << 28) |  /* USBAEP */
-                           (1U << 27) |  /* SNAK */
-                           (2U << 18) |  /* EPTYP = bulk */
+            OTG_DOEPCTL1 = (1U << 28) |
+                           (1U << 27) |
+                           (2U << 18) |
                            64U;
 
-            /* Arm EP1 OUT to receive data */
             OTG_DOEPTSIZ1 = (1U << 19) | 64U;
             OTG_DOEPCTL1  |= (1U << 31) | (1U << 26);
 
             /* EP2 IN — interrupt, TX FIFO 2, 8 byte max packet */
-            OTG_DIEPCTL2 = (1U << 28) |  /* USBAEP */
-                           (1U << 27) |  /* SNAK */
-                           (3U << 18) |  /* EPTYP = interrupt */
-                           (2U << 22) |  /* TXFNUM = 2 */
+            OTG_DIEPCTL2 = (1U << 28) |
+                           (1U << 27) |
+                           (3U << 18) |
+                           (2U << 22) |
                            8U;
 
             ep0_zlp();
-            usb_events |= EVT_CFG_DESC;
+            usb_events |= EVT_ENUMD;
             break;
 
-        /* ---- CDC class requests ---- */
         case REQ_SET_LINE_CODING:
-            
-            /* Host sends 7 bytes of line coding data — just ACK it */
             ep0_zlp();
             break;
 
         case REQ_GET_LINE_CODING:
         {
-            
             static const uint8_t line_coding[] = {
-                0x00, 0xC2, 0x01, 0x00, /* 115200 baud */
-                0x00,                    /* 1 stop bit */
-                0x00,                    /* no parity */
-                0x08,                    /* 8 data bits */
+                0x00, 0xC2, 0x01, 0x00,
+                0x00, 0x00, 0x08,
             };
             len = sizeof(line_coding);
             if (s->wLength < len) len = s->wLength;
@@ -296,12 +259,10 @@ static void handle_setup(usb_setup_t *s)
         }
 
         case REQ_SET_CONTROL_LINE:
-            
             ep0_zlp();
             break;
 
         default:
-        
             ep0_stall();
             break;
     }
@@ -319,18 +280,17 @@ static void handle_rxflvl(void)
 
         switch (pktsts)
         {
-            case 0x6:  /* Setup data */
-            {   
+            case 0x6:  /* Setup packet data */
+            {
                 usb_events |= EVT_PKTSTS6;
-            
-                /* Flush TX FIFO if there's a stale packet */
+
+                /* Flush TX FIFO if stale packet pending */
                 if (OTG_DIEPTSIZ0 & (1U << 19))
                 {
-                    /* Flush EP0 TX FIFO */
-                    OTG_DIEPCTL0 |= (1U << 27);  /* SNAK */
-                    while (!(OTG_DIEPINT0 & (1U << 6)));  /* wait INEPNE */
+                    OTG_DIEPCTL0 |= (1U << 27);
+                    while (!(OTG_DIEPINT0 & (1U << 6)));
                     while (!(OTG_GRSTCTL & GRSTCTL_AHBID));
-                    OTG_GRSTCTL = (0U << 6) | (1U << 5);  /* flush FIFO 0 */
+                    OTG_GRSTCTL = (0U << 6) | (1U << 5);
                     while (OTG_GRSTCTL & (1U << 5));
                     OTG_DIEPTSIZ0 = 0;
                 }
@@ -345,24 +305,21 @@ static void handle_rxflvl(void)
                 break;
             }
 
-            case 0x4:  /* Setup complete */
-                
+            case 0x4:  /* Setup complete — process it */
                 handle_setup(&pending_setup);
                 break;
 
-            case 0x3:  /* OUT transfer complete — re-arm EP0 OUT */
-                    usb_events |= EVT_PKTSTS3;
-                    ep0_arm_out();
-                    break;
-            case 0x1:  /* Global OUT NAK */
-                
+            case 0x3:  /* OUT transfer complete */
+                usb_events |= EVT_PKTSTS3;
                 ep0_arm_out();
                 break;
 
-            case 0x2:  /* OUT data */
-                    if (epnum == 0)
+            case 0x1:  /* Global OUT NAK */
+                break;
+
+            case 0x2:  /* OUT data packet */
+                if (epnum == 0)
                 {
-                    /* EP0 OUT data — consume from FIFO (should be ZLP for status stage) */
                     uint32_t words = (bcnt + 3) / 4;
                     for (uint32_t i = 0; i < words; i++)
                     {
@@ -393,25 +350,20 @@ static void handle_rxflvl(void)
 static void handle_reset(void)
 {
     usb_events |= EVT_RESET;
-    
-    ep0_arm_out();
-
-    /* NAK all OUT endpoints */
-    OTG_DOEPCTL0 |= (1U << 27);
 
     /* Clear device address */
     OTG_DCFG &= ~(0x7FU << 4);
 
+    /* NAK EP0 OUT */
+    OTG_DOEPCTL0 |= (1U << 27);
+
     /* Unmask EP interrupts */
-    OTG_DAINTMSK = (1U << 0)  |  /* EP0 IN */
-                   (1U << 16);   /* EP0 OUT */
+    OTG_DAINTMSK = (1U << 0) | (1U << 16);
+    OTG_DIEPMSK  = (1U << 0);
+    OTG_DOEPMSK  = (1U << 0) | (1U << 3);
 
-    OTG_DIEPMSK = (1U << 0);     /* IN xfer complete */
-    OTG_DOEPMSK = (1U << 0) |    /* OUT xfer complete */
-                  (1U << 3);     /* Setup done */
-
-    /* Arm EP0 OUT for setup packets */
-    
+    /* Arm EP0 OUT */
+    ep0_arm_out();
 
     pending_addr = 0;
 }
@@ -420,9 +372,9 @@ static void handle_reset(void)
 static void handle_enumdne(void)
 {
     usb_events |= EVT_ENUMDNE;
-    OTG_DIEPCTL0 &= ~(3U << 0);  /* MPSIZ = 64 */
-    OTG_DAINTMSK |= (1U << 0);   /* Unmask EP0 IN */
-    OTG_DIEPMSK  |= (1U << 0);   /* Unmask xfer complete */
+    OTG_DIEPCTL0 &= ~(3U << 0);
+    OTG_DAINTMSK |= (1U << 0);
+    OTG_DIEPMSK  |= (1U << 0);
 }
 
 /* -------- Main ISR -------- */
@@ -444,7 +396,6 @@ void OTG_FS_IRQHandler(void)
 
     if (gintsts & GINT_RXFLVL)
     {
-        /* Mask RXFLVL while processing — unmask after */
         OTG_GINTMSK &= ~GINT_RXFLVL;
         handle_rxflvl();
         OTG_GINTMSK |= GINT_RXFLVL;
@@ -454,7 +405,6 @@ void OTG_FS_IRQHandler(void)
     {
         uint32_t diepint = OTG_DIEPINT0;
         OTG_DIEPINT0 = diepint;
-        
 
         if (diepint & (1U << 0))  /* Transfer complete */
         {
@@ -464,11 +414,8 @@ void OTG_FS_IRQHandler(void)
             {
                 OTG_DCFG &= ~(0x7FU << 4);
                 OTG_DCFG |=  ((uint32_t)pending_addr << 4);
-                
                 pending_addr = 0;
             }
-
-            ep0_arm_out();
         }
 
         OTG_GINTSTS = GINT_IEPINT;
@@ -481,9 +428,9 @@ void OTG_FS_IRQHandler(void)
         OTG_GINTSTS  = GINT_OEPINT;
     }
 
-    if (gintsts & (1U << 11))  /* USBSUSP */
+    if (gintsts & (1U << 11))
         OTG_GINTSTS = (1U << 11);
 
-    if (gintsts & (1U << 31))  /* WKUPINT */
+    if (gintsts & (1U << 31))
         OTG_GINTSTS = (1U << 31);
 }
