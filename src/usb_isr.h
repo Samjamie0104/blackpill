@@ -19,4 +19,5 @@ void OTG_FS_IRQHandler(void);
 // in usb_isr.h add:
 extern volatile uint32_t usb_events;
 
+
 #endif /* USB_ISR_H */

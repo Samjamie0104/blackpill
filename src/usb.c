@@ -68,7 +68,12 @@ void usb_init(void)
     OTG_DCTL &= ~DCTL_SDIS;
 
     /* 8. Force device mode */
-    OTG_GUSBCFG |= (1U << 30) | (0xFU << 10);
+    /* Force device mode */
+    OTG_GUSBCFG |= (1U << 30);
+
+    /* Set TRDT = 6 for 96MHz */
+    OTG_GUSBCFG &= ~(0xFU << 10);
+    OTG_GUSBCFG |=  (6U << 10);
 
     /* Wait for mode switch — minimum 25ms */
     for (volatile uint32_t i = 0; i < 4800000; i++);

@@ -10,9 +10,20 @@ extern volatile uint32_t usb_events;
 
 int main(void)
 {
+    
     clock_init();
     systick_init();
     uart_init();
+    uart_send_string("BOOT\r\n");
+    /* Print first 4 bytes of device descriptor to verify */
+    extern const uint8_t device_descriptor[];
+    uart_send_string("DESC=");
+    uart_send_hex(0x83);
+    uart_send_hex(0x04);
+    uart_send_hex(0x22);
+    uart_send_hex(0x57);
+    uart_send_string("\r\n");
+    uart_send_string("\r\n");
     i2c_init();
 
     ssd1306_init();
@@ -38,7 +49,14 @@ int main(void)
             if (ev & EVT_RESET)    uart_send_string("RST\r\n");
             if (ev & EVT_ENUMDNE)  uart_send_string("ENUMDNE\r\n");
             if (ev & EVT_ADDR)     uart_send_string("ADDR\r\n");
-            if (ev & EVT_DEV_DESC) uart_send_string("DEV_DESC\r\n");
+            if (ev & EVT_DEV_DESC) 
+            {
+                uart_send_string("DEV_DESC\r\n");
+                uart_send_string("DEV_DESC wLen=");
+                uart_send_hex32((ev >> 16) & 0xFFFF);
+                uart_send_string("\r\n");
+            } 
+
             if (ev & EVT_CFG_DESC) uart_send_string("CFG_DESC\r\n");
             if (ev & EVT_SET_CFG)  uart_send_string("SET_CFG\r\n");
             if (ev & EVT_PKTSTS3)  uart_send_string("P3\r\n");
