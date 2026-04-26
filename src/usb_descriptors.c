@@ -1,4 +1,5 @@
 #include "tinyusb/tusb.h"
+#include "uart.h"
 
 /* -------- Device descriptor -------- */
 static tusb_desc_device_t const desc_device = {
@@ -20,6 +21,7 @@ static tusb_desc_device_t const desc_device = {
 
 uint8_t const *tud_descriptor_device_cb(void)
 {
+    uart_send_string("DESC_CB\r\n");
     return (uint8_t const *)&desc_device;
 }
 
@@ -53,6 +55,7 @@ static char const *string_desc_arr[] = {
 };
 
 static uint16_t _desc_str[32 + 1];
+
 
 uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
 {

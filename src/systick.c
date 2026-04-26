@@ -12,6 +12,8 @@
 
 volatile uint32_t tick_ms = 0;
 
+uint32_t SystemCoreClock = 96000000U;
+
 void systick_init(void)
 {
     /* 96MHz / 96000 = 1000Hz = 1ms per tick */
@@ -37,4 +39,9 @@ void delay_ms(uint32_t ms)
 void SysTick_Handler(void)
 {
     tick_ms++;
+}
+
+uint32_t tusb_time_millis_api(void)
+{
+    return tick_ms;
 }

@@ -475,6 +475,8 @@ bool dcd_init(uint8_t rhport, const tusb_rhport_init_t* rh_init) {
 
   // Force device mode
   dwc2->gusbcfg = (dwc2->gusbcfg & ~GUSBCFG_FHMOD) | GUSBCFG_FDMOD;
+  /* Wait 25ms for device mode switch */
+  for (volatile uint32_t i = 0; i < 2400000; i++);
 
   // OTG Ctrl
   uint32_t gotgctl = dwc2->gotgctl & ~GOTGCTL_AVALOEN; // Clear A-override
