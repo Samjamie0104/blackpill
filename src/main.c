@@ -4,6 +4,9 @@
 #include "i2c.h"
 #include "ssd1306.h"
 #include "usb.h"
+#include "usb_isr.h"
+
+extern volatile uint32_t usb_events;
 
 int main(void)
 {
@@ -15,13 +18,35 @@ int main(void)
     ssd1306_init();
     ssd1306_clear();
     ssd1306_set_cursor(0, 0);
-    ssd1306_write_string("USB init...");
+    ssd1306_write_string("USB starting...");
 
     usb_init();
 
-    ssd1306_clear();
-    ssd1306_set_cursor(0, 0);
-    ssd1306_write_string("USB ready");
+    uart_send_string("USB init done\r\n");
 
-    while (1);
+    while (1)
+    {
+        if (usb_events)
+        {
+            uint32_t ev = usb_events;
+            usb_events = 0;
+
+            if (ev & EVT_RESET)    uart_send_string("RST\r\n");
+            if (ev & EVT_ENUMDNE)  uart_send_string("ENUMDNE\r\n");
+            if (ev & EVT_ADDR)     uart_send_string("ADDR\r\n");
+            if (ev & EVT_DEV_DESC) uart_send_string("DEV_DESC\r\n");
+            if (ev & EVT_CFG_DESC) uart_send_string("CFG_DESC\r\n");
+            if (ev & EVT_SET_CFG)  uart_send_string("SET_CFG\r\n");
+            if (ev & EVT_ENUMD)
+            if (ev & EVT_PKTSTS3)  uart_send_string("P3\r\n");
+            if (ev & EVT_PKTSTS6)  uart_send_string("P6\r\n");
+            {
+                uart_send_string("ENUMERATED!\r\n");
+                ssd1306_clear();
+                ssd1306_set_cursor(0, 0);
+                ssd1306_write_string("USB Ready!");
+            }
+            if (ev & EVT_STALL)    uart_send_string("STALL\r\n");
+        }
+    }
 }

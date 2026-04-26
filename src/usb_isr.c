@@ -11,6 +11,16 @@ typedef struct {
     uint16_t wLength;
 } usb_setup_t;
 
+
+volatile uint32_t usb_events = 0;
+#define EVT_RESET    (1U << 0)
+#define EVT_ENUMDNE  (1U << 1)
+#define EVT_ADDR     (1U << 2)
+#define EVT_DEV_DESC (1U << 3)
+#define EVT_CFG_DESC (1U << 4)
+#define EVT_SET_CFG  (1U << 5)
+#define EVT_ENUMD    (1U << 6)
+#define EVT_STALL    (1U << 7)
 /* -------- Standard requests -------- */
 #define REQ_GET_DESCRIPTOR    0x06
 #define REQ_SET_ADDRESS       0x05
@@ -151,7 +161,7 @@ static void ep0_stall(void)
 /* Re-arm EP0 OUT to receive next setup or data packet */
 static void ep0_arm_out(void)
 {
-    uart_send_string("arm_out\r\n");
+    
     OTG_DOEPTSIZ0 = (3U << 29) | (1U << 19) | 64U;
     OTG_DOEPCTL0  = (OTG_DOEPCTL0 & ~(1U << 30)) | (1U << 31) | (1U << 26);
 }
@@ -170,39 +180,26 @@ static void handle_setup(usb_setup_t *s)
             switch (desc_type)
             {
                 case DESC_DEVICE:
-                    uart_send_string("GET Device Desc wLen=");
-                    uart_send_hex32(s->wLength);
-                    uart_send_string("\r\n");
+                    
+                    usb_events |= EVT_DEV_DESC;
                     len = sizeof(device_descriptor);
                     if (s->wLength < len) len = s->wLength;
-                    uart_send_string("sending len=");
-                    uart_send_hex32(len);
-                    uart_send_string("\r\n");
+                    
                     ep0_send(device_descriptor, len);
                     break;
 
                 case DESC_CONFIGURATION:
-                    uart_send_string("CFG[0-3]=");
-                    uart_send_hex(config_descriptor[0]);
-                    uart_send_hex(config_descriptor[1]);
-                    uart_send_hex(config_descriptor[2]);
-                    uart_send_hex(config_descriptor[3]);
-                    uart_send_string("\r\n");
-                    uart_send_string("GET Config Desc wLen=");
-                    uart_send_hex32(s->wLength);
-                    uart_send_string(" size=");
-                    uart_send_hex32(sizeof(config_descriptor));
-                    uart_send_string("\r\n");
+                    
+                    usb_events |= EVT_CFG_DESC;
+                    
                     len = sizeof(config_descriptor);
                     if (s->wLength < len) len = s->wLength;
-                    uart_send_string("sending=");
-                    uart_send_hex32(len);
-                    uart_send_string("\r\n");
+                    
                     ep0_send(config_descriptor, len);
                     break;
 
                 case DESC_STRING:
-                    uart_send_string("GET String\r\n");
+                    
                     switch (desc_idx)
                     {
                         case 0:
@@ -238,7 +235,7 @@ static void handle_setup(usb_setup_t *s)
             break;
         ;
             case REQ_SET_ADDRESS:
-                uart_send_string("SET Address\r\n");
+                usb_events |= EVT_ADDR;
                 pending_addr = s->wValue & 0x7F;
                 ep0_zlp();
                 break;
@@ -246,7 +243,7 @@ static void handle_setup(usb_setup_t *s)
          
 
         case REQ_SET_CONFIGURATION:
-            uart_send_string("SET Configuration\r\n");
+            usb_events |= EVT_SET_CFG;
 
             /* EP1 IN — bulk, TX FIFO 1, 64 byte max packet */
             OTG_DIEPCTL1 = (1U << 28) |  /* USBAEP */
@@ -273,19 +270,19 @@ static void handle_setup(usb_setup_t *s)
                            8U;
 
             ep0_zlp();
-            uart_send_string("USB enumerated!\r\n");
+            usb_events |= EVT_CFG_DESC;
             break;
 
         /* ---- CDC class requests ---- */
         case REQ_SET_LINE_CODING:
-            uart_send_string("SET Line Coding\r\n");
+            
             /* Host sends 7 bytes of line coding data — just ACK it */
             ep0_zlp();
             break;
 
         case REQ_GET_LINE_CODING:
         {
-            uart_send_string("GET Line Coding\r\n");
+            
             static const uint8_t line_coding[] = {
                 0x00, 0xC2, 0x01, 0x00, /* 115200 baud */
                 0x00,                    /* 1 stop bit */
@@ -299,12 +296,12 @@ static void handle_setup(usb_setup_t *s)
         }
 
         case REQ_SET_CONTROL_LINE:
-            uart_send_string("SET Control Line\r\n");
+            
             ep0_zlp();
             break;
 
         default:
-            uart_send_string("STALL unknown req\r\n");
+        
             ep0_stall();
             break;
     }
@@ -323,8 +320,9 @@ static void handle_rxflvl(void)
         switch (pktsts)
         {
             case 0x6:  /* Setup data */
-            {
-                uart_send_string("pktsts=6 SETUP data\r\n");
+            {   
+                usb_events |= EVT_PKTSTS6;
+            
                 /* Flush TX FIFO if there's a stale packet */
                 if (OTG_DIEPTSIZ0 & (1U << 19))
                 {
@@ -348,15 +346,16 @@ static void handle_rxflvl(void)
             }
 
             case 0x4:  /* Setup complete */
-                uart_send_string("pktsts=4 SETUP complete\r\n");
+                
                 handle_setup(&pending_setup);
                 break;
 
             case 0x3:  /* OUT transfer complete — re-arm EP0 OUT */
-                    uart_send_string("pktsts=3 OUT transfer complete\r\n");
+                    usb_events |= EVT_PKTSTS3;
+                    ep0_arm_out();
                     break;
             case 0x1:  /* Global OUT NAK */
-                uart_send_string("pktsts=1 Global OUT NAK\r\n");
+                
                 ep0_arm_out();
                 break;
 
@@ -393,7 +392,7 @@ static void handle_rxflvl(void)
 /* -------- Reset handler -------- */
 static void handle_reset(void)
 {
-    uart_send_string("USB Reset\r\n");
+    usb_events |= EVT_RESET;
     
     ep0_arm_out();
 
@@ -420,7 +419,7 @@ static void handle_reset(void)
 /* -------- Enumeration done handler -------- */
 static void handle_enumdne(void)
 {
-    uart_send_string("Enumeration done\r\n");
+    usb_events |= EVT_ENUMDNE;
     OTG_DIEPCTL0 &= ~(3U << 0);  /* MPSIZ = 64 */
     OTG_DAINTMSK |= (1U << 0);   /* Unmask EP0 IN */
     OTG_DIEPMSK  |= (1U << 0);   /* Unmask xfer complete */
@@ -455,7 +454,7 @@ void OTG_FS_IRQHandler(void)
     {
         uint32_t diepint = OTG_DIEPINT0;
         OTG_DIEPINT0 = diepint;
-        uart_send_string("IEPINT\r\n");
+        
 
         if (diepint & (1U << 0))  /* Transfer complete */
         {
@@ -465,7 +464,7 @@ void OTG_FS_IRQHandler(void)
             {
                 OTG_DCFG &= ~(0x7FU << 4);
                 OTG_DCFG |=  ((uint32_t)pending_addr << 4);
-                uart_send_string("Addr set\r\n");
+                
                 pending_addr = 0;
             }
 
