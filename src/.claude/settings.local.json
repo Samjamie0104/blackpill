@@ -7,7 +7,8 @@
       "Bash(make)",
       "PowerShell(wsl -d Ubuntu-24.04 -- bash -c \"cd ~/blackpill && make 2>&1\" | head -100)",
       "Bash(gh pr create --title 'Add '\\\\''reg'\\\\'' CDC command + fix startup warning and USB ISR blocking call' --body ' *)",
-      "Bash(gh pr create --base main --head feat/reg-command-and-bug-fixes --title 'Add '\\\\''reg'\\\\'' CDC command to dump OTG_FS and RCC registers' --body ' *)"
+      "Bash(gh pr create --base main --head feat/reg-command-and-bug-fixes --title 'Add '\\\\''reg'\\\\'' CDC command to dump OTG_FS and RCC registers' --body ' *)",
+      "Bash(wsl -d Ubuntu-24.04 -- chmod +x /home/toppi/blackpill/sign.sh)"
     ]
   }
 }

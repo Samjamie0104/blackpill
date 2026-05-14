@@ -32,6 +32,7 @@ SRCS += src/tinyusb/dcd_dwc2.c
 SRCS += src/tinyusb/dwc2_common.c
 SRCS += src/tinyusb/common/tusb_fifo.c
 SRCS += src/handlers.c
+SRCS += src/crypto.c
 
 OBJS = $(SRCS:.c=.o)
 
